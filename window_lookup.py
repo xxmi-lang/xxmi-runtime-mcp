@@ -1,4 +1,5 @@
 """Find, raise and verify the game window by class on the host's window tools."""
+import os
 import subprocess
 import sys
 import time
@@ -31,14 +32,44 @@ class ClassWindow:
             )
 
 
+def runtime_dir():
+    return os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+
+
+def set_default(env, name, value):
+    if not env.get(name):
+        env[name] = value
+
+
+def tool_env():
+    """The server's environment plus the session variables a minimal stdio launch drops.
+
+    kdotool needs the session bus and refuses to run without KDE_SESSION_VERSION.
+    """
+    env = {**os.environ}
+    set_default(env, "KDE_SESSION_VERSION", "6")
+    # Windows has no getuid, so there is no session directory to look up.
+    if not env.get("XDG_RUNTIME_DIR") and not hasattr(os, "getuid"):
+        return env
+
+    directory = runtime_dir()
+    if os.path.isdir(directory):
+        set_default(env, "XDG_RUNTIME_DIR", directory)
+        bus = f"{directory}/bus"
+        if os.path.exists(bus):
+            set_default(env, "DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
+    return env
+
+
 def run_tool(command, allow_failure=False):
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=3)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=3, env=tool_env())
     except FileNotFoundError:
         raise RuntimeError(f"{command[0]} was not found on PATH") from None
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"{command[0]} timed out") from None
-    # Some tools exit 1 for an empty search, which the caller reports as no window.
-    if done.returncode and not allow_failure:
+    # xdotool exits 1 with no stderr for an empty search, which the caller reports as no window;
+    # anything on stderr is a real failure.
+    if done.returncode and (not allow_failure or done.stderr.strip()):
         raise RuntimeError(f"{' '.join(command)} failed: {done.stderr.strip()}")
     return done.stdout

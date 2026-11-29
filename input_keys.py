@@ -7,7 +7,7 @@ import sys
 import time
 
 from evdev_codes import EVDEV_CODES
-from window_lookup import ClassWindow
+from window_lookup import ClassWindow, runtime_dir
 
 MODIFIERS = {"ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L",
              "lctrl": "Control_L", "rctrl": "Control_R", "lalt": "Alt_L",
@@ -79,8 +79,7 @@ def ydotool_events(keys):
 def ydotool_socket():
     if "YDOTOOL_SOCKET" in os.environ:
         return os.environ["YDOTOOL_SOCKET"]
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return f"{runtime_dir}/.ydotool_socket"
+    return f"{runtime_dir()}/.ydotool_socket"
 
 
 def ydotool_key(events):
