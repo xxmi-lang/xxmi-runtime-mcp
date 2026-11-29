@@ -7,6 +7,7 @@ import time
 from mcp.server.fastmcp import FastMCP
 
 from input_keys import press
+from window_lookup import ClassWindow
 from runtime import (
     ACTIONS, HUNT_STEP_KINDS, bindings, completed_dump, decode, dump_dirs,
     frozen_fps, hashes, hunt_result,
@@ -124,6 +125,15 @@ def create_server(root, window):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dll-root", type=Path, required=True)
-    parser.add_argument("--window", type=lambda value: int(value, 0))
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--window", type=lambda value: int(value, 0))
+    target.add_argument("--window-class", help="resolved on every key press")
+    parser.add_argument("--input", choices=["xdotool", "ydotool"], default="xdotool",
+                        help="ydotool searches with kdotool and sends keys with ydotool")
     args = parser.parse_args()
-    create_server(args.dll_root.resolve(strict=True), args.window).run()
+    window = args.window
+    if args.window_class:
+        window = ClassWindow(args.window_class, args.input)
+    elif args.input == "ydotool":
+        parser.error("--input ydotool requires --window-class")
+    create_server(args.dll_root.resolve(strict=True), window).run()

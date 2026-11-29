@@ -1,9 +1,13 @@
 """Translate XXMI keyboard bindings into the host's keyboard input."""
 import ctypes
+import os
 import re
 import subprocess
 import sys
 import time
+
+from evdev_codes import EVDEV_CODES
+from window_lookup import ClassWindow
 
 MODIFIERS = {"ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L",
              "lctrl": "Control_L", "rctrl": "Control_R", "lalt": "Alt_L",
@@ -64,9 +68,47 @@ def focused_window():
     raise RuntimeError("Keyboard input requires Windows or Linux with X11/XWayland")
 
 
+def ydotool_events(keys):
+    try:
+        codes = [EVDEV_CODES[name] for name, _ in keys]
+    except KeyError as error:
+        raise ValueError(f"No evdev code for key {error.args[0]!r}") from None
+    return [f"{code}:1" for code in codes], [f"{code}:0" for code in reversed(codes)]
+
+
+def ydotool_socket():
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.environ.get("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
+
+
+def ydotool_key(events):
+    env = {**os.environ, "YDOTOOL_SOCKET": ydotool_socket()}
+    try:
+        subprocess.run(["ydotool", "key", *events], check=True, timeout=3, env=env,
+                       stdout=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise RuntimeError("ydotool was not found on PATH") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("ydotool timed out") from None
+
+
+def press_ydotool(keys, hold_ms):
+    down, up = ydotool_events(keys)
+    ydotool_key(down)
+    try:
+        time.sleep(hold_ms / 1000)
+    finally:
+        ydotool_key(up)
+
+
 def press(binding, window, hold_ms):
     keys = translate(binding)
-    if not window or focused_window() != window:
+    if isinstance(window, ClassWindow):
+        window.focus()
+        if window.backend == "ydotool":
+            press_ydotool(keys, hold_ms)
+            return
+    elif not window or focused_window() != window:
         raise RuntimeError("The configured game window must have focus")
 
     if sys.platform == "linux":

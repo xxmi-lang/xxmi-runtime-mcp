@@ -16,7 +16,8 @@ SpectrumQT release or with the optional telemetry patch for a Satan1c dev build.
    desktop session. The Linux backend uses X11/XWayland, including Proton games
    running through XWayland. Native Wayland input needs a different backend.
    On Windows, use the game's window handle, for example the
-   `MainWindowHandle` from PowerShell's `Get-Process`.
+   `MainWindowHandle` from PowerShell's `Get-Process`. To skip the ID on Linux,
+   use `--window-class` instead (see below).
 4. Configure your MCP client to launch the virtual environment's Python with
    these arguments. Use the directory containing the loaded `d3d11.dll`,
    its log and its frame analysis output for `--dll-root`.
@@ -32,8 +33,27 @@ SpectrumQT release or with the optional telemetry patch for a Satan1c dev build.
 }
 ```
 
-Omit `--window` for read-only tools. Update the window ID after a relaunch if
-it changes. Input requires that window to be foreground and can affect gameplay.
+To avoid looking up a window ID, register the server with the CLI and
+`--window-class`:
+
+```bash
+claude mcp add xxmi-runtime -- <python> server.py --dll-root <ZZMI dir> --window-class steam_app_4162040 --input ydotool
+```
+
+- `--window-class CLASS` is an alternative to `--window ID`; do not pass both.
+  The window is looked up by class on every key press, so the server can start
+  before the game and survives game restarts. For ZZZ on Steam/Proton the class
+  is `steam_app_4162040` (generally `steam_app_<appid>`).
+- `--input {xdotool,ydotool}` (default `xdotool`) selects the input backend.
+  `ydotool` uses `kdotool` to find, activate, and verify the window and
+  `ydotool` to send keys, for KDE Plasma on Wayland where xdotool cannot reach
+  the game. It needs `kdotool` and `ydotool` installed, with the `ydotoold`
+  daemon running. `--input ydotool` requires `--window-class`; kdotool window
+  IDs are not the numeric IDs that `--window` takes.
+
+Omit `--window` and `--window-class` for read-only tools. Update the window ID
+after a relaunch if it changes. Input requires that window to be foreground and
+can affect gameplay.
 Keep modifier and keypad keys released before testing. Unsupported key names,
 controller bindings, and mouse buttons require another binding or input backend.
 
