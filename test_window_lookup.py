@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import unittest
@@ -5,11 +6,11 @@ from unittest.mock import patch
 
 from evdev_codes import EVDEV_CODES
 from input_keys import press, translate, ydotool_events, ydotool_key
-from window_lookup import ClassWindow
+from window_lookup import ClassWindow, run_tool, tool_env
 
 
-def completed(stdout="", returncode=0):
-    return subprocess.CompletedProcess([], returncode, stdout, "")
+def completed(stdout="", returncode=0, stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
 def tools(search, active):
@@ -42,6 +43,13 @@ class ClassLookupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "No window with class game; is the game running"):
             self.focus("", "")
 
+    def test_search_failure_reports_stderr(self):
+        failed = completed("", 1, "Error: Unsupported KDE version")
+        with patch("window_lookup.subprocess.run", return_value=failed), \
+                patch("window_lookup.sys.platform", "linux"):
+            with self.assertRaisesRegex(RuntimeError, "failed: Error: Unsupported KDE version"):
+                ClassWindow("game", "ydotool").focus()
+
     def test_focus_failure_raises(self):
         with self.assertRaisesRegex(RuntimeError, "did not come to the front"):
             self.focus("aaa\n", "other\n")
@@ -58,6 +66,48 @@ class ClassLookupTests(unittest.TestCase):
                 patch("window_lookup.sys.platform", "linux"):
             with self.assertRaisesRegex(RuntimeError, "kdotool timed out"):
                 ClassWindow("game", "ydotool").focus()
+
+
+class ToolEnvTests(unittest.TestCase):
+    def env(self, environ, existing=()):
+        with patch.dict(os.environ, environ, clear=True), \
+                patch("window_lookup.os.path.isdir", side_effect=lambda p: p in existing), \
+                patch("window_lookup.os.path.exists", side_effect=lambda p: p in existing):
+            return tool_env()
+
+    def test_missing_session_variables_get_defaults(self):
+        env = self.env({"XDG_RUNTIME_DIR": "/run/user/7"}, {"/run/user/7", "/run/user/7/bus"})
+        self.assertEqual(env["KDE_SESSION_VERSION"], "6")
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/7/bus")
+
+    def test_missing_runtime_dir_uses_the_uid_directory(self):
+        with patch("window_lookup.os.getuid", create=True, return_value=7):
+            env = self.env({}, {"/run/user/7"})
+        self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/7")
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", env)
+
+    def test_empty_values_count_as_missing(self):
+        given = {"XDG_RUNTIME_DIR": "", "KDE_SESSION_VERSION": "", "DBUS_SESSION_BUS_ADDRESS": ""}
+        with patch("window_lookup.os.getuid", create=True, return_value=7):
+            env = self.env(given, {"/run/user/7", "/run/user/7/bus"})
+        self.assertEqual(env["XDG_RUNTIME_DIR"], "/run/user/7")
+        self.assertEqual(env["KDE_SESSION_VERSION"], "6")
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/7/bus")
+
+    def test_existing_values_are_never_overridden(self):
+        given = {"XDG_RUNTIME_DIR": "/x", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/y",
+                 "KDE_SESSION_VERSION": "5"}
+        self.assertEqual(self.env(given, {"/x", "/x/bus"}), given)
+
+    def test_absent_directories_add_nothing(self):
+        env = self.env({"XDG_RUNTIME_DIR": "/gone"})
+        self.assertEqual(set(env) - {"KDE_SESSION_VERSION"}, {"XDG_RUNTIME_DIR"})
+        self.assertEqual(env["XDG_RUNTIME_DIR"], "/gone")
+
+    def test_run_tool_passes_the_environment(self):
+        with patch("window_lookup.subprocess.run", return_value=completed()) as run:
+            run_tool(["kdotool", "search"])
+        self.assertIn("KDE_SESSION_VERSION", run.call_args.kwargs["env"])
 
 
 class YdotoolPressTests(unittest.TestCase):
