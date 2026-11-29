@@ -77,8 +77,10 @@ def ydotool_events(keys):
 
 
 def ydotool_socket():
+    if "YDOTOOL_SOCKET" in os.environ:
+        return os.environ["YDOTOOL_SOCKET"]
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return os.environ.get("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
+    return f"{runtime_dir}/.ydotool_socket"
 
 
 def ydotool_key(events):

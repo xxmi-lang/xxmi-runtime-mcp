@@ -69,8 +69,9 @@ class YdotoolPressTests(unittest.TestCase):
         self.assertEqual({name: EVDEV_CODES[name] for name in known}, known)
 
     def test_ydotool_timeout_is_a_clear_error(self):
-        with patch("input_keys.subprocess.run",
-                   side_effect=subprocess.TimeoutExpired("ydotool", 3)):
+        with patch("input_keys.ydotool_socket", return_value="/sock"), \
+                patch("input_keys.subprocess.run",
+                      side_effect=subprocess.TimeoutExpired("ydotool", 3)):
             with self.assertRaisesRegex(RuntimeError, "ydotool timed out"):
                 ydotool_key(["1:1"])
 
@@ -82,6 +83,7 @@ class YdotoolPressTests(unittest.TestCase):
     def test_press_sends_down_then_up_after_focus(self):
         window = ClassWindow("game", "ydotool")
         with patch.object(ClassWindow, "focus") as focus, \
+                patch("input_keys.ydotool_socket", return_value="/sock"), \
                 patch("input_keys.subprocess.run") as run, patch("input_keys.time.sleep"):
             press("ctrl F9", window, 100)
         focus.assert_called_once()
